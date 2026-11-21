@@ -5,8 +5,10 @@ import { MenuItem, MenuCategory, StoreDataPayload, StoreSettings } from '../type
 import BackToTop from '../components/BackToTop';
 import {
   DEFAULT_LBP_RATE,
+  formatAddonText,
   formatStorePrice,
   getActiveItemPromoDiscount,
+  getEffectiveItemAddons,
   StoreCurrency,
 } from '../utils/currency';
 import { fetchLiveStoreData, getCachedStoreData } from '../utils/r2DataClient';
@@ -497,7 +499,7 @@ const Menu = () => {
                       <p className="text-xs text-error font-bold mt-1">
                         Out of Stock
                       </p>
-                    ) : (item.desc || (item.addons && item.addons.length > 0)) ? (
+                    ) : (item.desc || getEffectiveItemAddons(item).length > 0) ? (
                       <p className="text-sm text-primary italic font-semibold mt-1">
                         View Ingredients
                       </p>
@@ -597,19 +599,23 @@ const Menu = () => {
                 <p className="font-headline text-on-surface-variant leading-relaxed text-lg mb-4 whitespace-pre-wrap">
                   {selectedItem.desc}
                 </p>
-                {selectedItem.addons && selectedItem.addons.length > 0 && (
-                  <div className="mb-8 p-4 bg-surface rounded-xl border border-outline-variant/30">
-                    <h4 className="font-headline text-sm font-bold text-on-surface mb-2">Options & Add-ons</h4>
-                    <ul className="space-y-2">
-                      {selectedItem.addons.map((addon, idx) => (
-                        <li key={idx} className="font-headline text-sm text-on-surface-variant flex items-center gap-2">
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary/60 shrink-0"></span>
-                          {addon}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                {(() => {
+                  const selectedItemAddons = getEffectiveItemAddons(selectedItem);
+                  if (selectedItemAddons.length === 0) return null;
+                  return (
+                    <div className="mb-8 p-4 bg-surface rounded-xl border border-outline-variant/30">
+                      <h4 className="font-headline text-sm font-bold text-on-surface mb-2">Options & Add-ons</h4>
+                      <ul className="space-y-2">
+                        {selectedItemAddons.map((addon, idx) => (
+                          <li key={idx} className="font-headline text-sm text-on-surface-variant flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary/60 shrink-0"></span>
+                            {formatAddonText(addon, storeCurrency, exchangeRate)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })()}
                 {selectedItem.available === false && (
                    <div className="bg-error/10 text-error px-4 py-3 rounded-xl text-center font-bold">
                      Out of Stock

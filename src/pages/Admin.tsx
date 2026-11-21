@@ -26,6 +26,7 @@ import {
   convertLbpInputToUsdString,
   convertUsdStringToLbpInput,
   DEFAULT_LBP_RATE,
+  ensureComboAddonsForCategory,
   formatDiscountBadgeText,
   formatStorePrice,
   StoreCurrency,
@@ -758,6 +759,7 @@ const Admin = () => {
       const updatedItem: MenuItem = {
         ...editingItem,
         img: uploaded.url,
+        addons: ensureComboAddonsForCategory(editingItem.category, editingItem.addons),
         discountEnabled: finalDiscEnabled,
         discountType: editItemDiscountType,
         discountValue: finalDiscVal,
@@ -978,8 +980,14 @@ const Admin = () => {
           : 0;
       const finalDiscEnabled = Boolean(newItemDiscountEnabled && finalDiscVal > 0);
 
+      const targetCategory = (
+        newItem.category ||
+        categories[0]?.name.toLowerCase() ||
+        'subs'
+      ).toLowerCase();
+
       const payload = sanitizeFirestorePayload({
-        category: (newItem.category || categories[0]?.name.toLowerCase() || 'subs').toLowerCase(),
+        category: targetCategory,
         title: newItem.title || '',
         price: finalUsdPrice || '0',
         desc: newItem.desc || '',
@@ -987,6 +995,7 @@ const Admin = () => {
         available: newItem.available !== false,
         popular: Boolean(newItem.popular),
         order: newItem.order ?? 99,
+        addons: ensureComboAddonsForCategory(targetCategory, newItem.addons),
         discountEnabled: finalDiscEnabled,
         discountType: newItemDiscountType,
         discountValue: finalDiscVal,
@@ -1042,10 +1051,13 @@ const Admin = () => {
           : 0;
       const finalDiscEnabled = Boolean(editItemDiscountEnabled && finalDiscVal > 0);
 
+      const targetCategory = editingItem.category.toLowerCase();
+
       const itemPayload = {
         ...editingItem,
         price: finalUsdPrice || editingItem.price || '0',
-        category: editingItem.category.toLowerCase(),
+        category: targetCategory,
+        addons: ensureComboAddonsForCategory(targetCategory, editingItem.addons),
         discountEnabled: finalDiscEnabled,
         discountType: editItemDiscountType,
         discountValue: finalDiscVal,

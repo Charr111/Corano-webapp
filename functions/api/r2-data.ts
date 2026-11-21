@@ -690,6 +690,27 @@ export const onRequestPost = async (context: any) => {
             : Math.round(rawDiscVal * 100) / 100
           : 0;
 
+      const rawAddons = Array.isArray(rawItem.addons)
+        ? rawItem.addons.map((a: any) => String(a).trim()).filter(Boolean)
+        : [];
+      const isComboCategory = [
+        'subs',
+        'sub',
+        'burgers',
+        'burger',
+        'sandwiches',
+        'sandwich',
+        'sajj',
+        'saj',
+      ].includes(category);
+      const hasComboAddon = rawAddons.some((a: string) =>
+        a.toLowerCase().includes('make it combo')
+      );
+      const finalAddons =
+        isComboCategory && !hasComboAddon
+          ? ['Make it combo (Fries & Drink) $2.81', ...rawAddons]
+          : rawAddons;
+
       const cleanItem = sanitizeRecord({
         id: itemId,
         title,
@@ -699,9 +720,7 @@ export const onRequestPost = async (context: any) => {
         img: rawItem.img !== undefined ? String(rawItem.img) : '',
         available: rawItem.available !== false,
         order: typeof rawItem.order === 'number' ? rawItem.order : 99,
-        addons: Array.isArray(rawItem.addons)
-          ? rawItem.addons.map((a: any) => String(a).trim()).filter(Boolean)
-          : [],
+        addons: finalAddons,
         isNew: Boolean(rawItem.isNew),
         popular: Boolean(rawItem.popular),
         discountEnabled: Boolean(discountEnabled && discountValue > 0),

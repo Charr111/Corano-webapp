@@ -310,3 +310,64 @@ export function getActiveItemPromoDiscount(
   };
 }
 
+export const DEFAULT_COMBO_ADDON_STRING = 'Make it combo (Fries & Drink) $2.81';
+
+const COMBO_ELIGIBLE_CATEGORIES = new Set([
+  'subs',
+  'sub',
+  'burgers',
+  'burger',
+  'sandwiches',
+  'sandwich',
+  'sajj',
+  'saj',
+]);
+
+export function isComboEligibleCategory(category?: string): boolean {
+  const clean = String(category || '')
+    .trim()
+    .toLowerCase();
+  return COMBO_ELIGIBLE_CATEGORIES.has(clean);
+}
+
+export function ensureComboAddonsForCategory(
+  category?: string,
+  addons?: string[]
+): string[] {
+  const existing = Array.isArray(addons)
+    ? addons.map((a) => String(a).trim()).filter(Boolean)
+    : [];
+  if (!isComboEligibleCategory(category)) {
+    return existing;
+  }
+  const hasCombo = existing.some((a) => a.toLowerCase().includes('make it combo'));
+  if (hasCombo) {
+    return existing;
+  }
+  return [DEFAULT_COMBO_ADDON_STRING, ...existing];
+}
+
+export function getEffectiveItemAddons(
+  item?: { category?: string; addons?: string[] } | null
+): string[] {
+  if (!item) return [];
+  return ensureComboAddonsForCategory(item.category, item.addons);
+}
+
+/**
+ * Formats any inline USD price inside an addon string (e.g. "Make it combo (Fries & Drink) $2.81")
+ * into the active store currency ($2.81 in USD mode, or 250,000 L.L. in LBP mode).
+ */
+export function formatAddonText(
+  addonText: string,
+  currency: StoreCurrency,
+  exchangeRate: number = DEFAULT_LBP_RATE
+): string {
+  const raw = String(addonText || '');
+  if (!raw) return '';
+  return raw.replace(/\$(\d+(?:\.\d+)?)/g, (_fullMatch, priceDigits) => {
+    return formatStorePrice(priceDigits, currency, exchangeRate);
+  });
+}
+
+
