@@ -204,8 +204,14 @@ const PromoBannerModal: React.FC = () => {
               onClick={() => {
                 if (promoBannerClickToMenu) {
                   setPromoBannerOpen(false);
-                  const dest = promoBannerTargetUrl || '/menu';
-                  navigate(dest);
+                  const dest = (promoBannerTargetUrl || '/menu').trim();
+                  if (/^https?:\/\//i.test(dest)) {
+                    window.open(dest, '_blank', 'noopener,noreferrer');
+                  } else if (dest.startsWith('/') && !dest.startsWith('//')) {
+                    navigate(dest);
+                  } else {
+                    navigate('/menu');
+                  }
                 }
               }}
               className={`max-h-[78dvh] sm:max-h-[80dvh] max-w-[88vw] sm:max-w-[420px] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-[#E4CD86]/40 select-none ${

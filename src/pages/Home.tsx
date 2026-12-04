@@ -44,23 +44,24 @@ const Home = () => {
             EST. 2004
           </motion.div>
           
-          <motion.h1 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.1 }}
-            className="font-headline text-5xl md:text-7xl text-white mb-1 lg:-mb-1 drop-shadow-lg"
-          >
-            The Primal
-          </motion.h1>
-          
-          <motion.h1 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.2 }}
-            className="font-headline text-5xl md:text-7xl text-primary italic mb-4 lg:mb-3 drop-shadow-lg"
-          >
-            Art of Fire.
-          </motion.h1>
+          <h1 className="flex flex-col items-center">
+            <motion.span
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, delay: 0.1 }}
+              className="block font-headline text-5xl md:text-7xl text-white mb-1 lg:-mb-1 drop-shadow-lg"
+            >
+              The Primal
+            </motion.span>
+            <motion.span
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, delay: 0.2 }}
+              className="block font-headline text-5xl md:text-7xl text-primary italic mb-4 lg:mb-3 drop-shadow-lg"
+            >
+              Art of Fire.
+            </motion.span>
+          </h1>
           
           <motion.p 
             initial={{ opacity: 0, y: 20 }}

@@ -232,7 +232,7 @@ export function getActiveItemPromoDiscount(
   const discountType: 'percent' | 'fixed' =
     settings.promoBannerDiscountType === 'fixed' ? 'fixed' : 'percent';
 
-  const cleanTarget = String(settings.promoBannerTargetUrl || '/menu').trim();
+  const cleanTarget = String(settings.promoBannerTargetUrl || '/menu').split(/[?#]/)[0].trim();
   const parts = cleanTarget.replace(/^\/+/, '').split('/').filter(Boolean);
 
   let matchesItem = false;
