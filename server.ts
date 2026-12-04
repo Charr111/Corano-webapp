@@ -3313,6 +3313,7 @@ async function generateCoranoAiResponse(
       config: {
         abortSignal: controller.signal,
         temperature: previousAssistantTurns > 0 ? 0.55 : 0.35,
+        maxOutputTokens: 320,
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema,
@@ -3395,32 +3396,12 @@ async function verifyAdminAuthorization(
     if (lookupRes.ok) {
       const lookupData: any = await lookupRes.json();
       const userObj = lookupData?.users?.[0];
-      if (userObj && userObj.email && userObj.emailVerified !== false) {
+      if (userObj && userObj.email && userObj.emailVerified === true) {
         verifiedEmail = String(userObj.email).trim().toLowerCase();
       }
     }
   } catch {
-    // fallback to oauth2 tokeninfo below
-  }
-
-  // Method 2: Google OAuth2 tokeninfo verification fallback
-  if (!verifiedEmail) {
-    try {
-      const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
-      );
-      if (infoRes.ok) {
-        const infoData: any = await infoRes.json();
-        if (
-          infoData?.email &&
-          (infoData.email_verified === 'true' || infoData.email_verified === true)
-        ) {
-          verifiedEmail = String(infoData.email).trim().toLowerCase();
-        }
-      }
-    } catch {
-      // ignore
-    }
+    // verification failed
   }
 
   if (!verifiedEmail) {
@@ -3440,6 +3421,49 @@ async function verifyAdminAuthorization(
   }
 
   return { ok: true, email: verifiedEmail };
+}
+
+const serverRateLimitMaps = {
+  ai: new Map<string, { count: number; resetAt: number }>(),
+  review: new Map<string, { count: number; resetAt: number }>(),
+};
+
+function checkServerRateLimit(
+  bucket: 'ai' | 'review',
+  req: express.Request,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSec: number } {
+  const map = serverRateLimitMaps[bucket];
+  const now = Date.now();
+  if (map.size > 500) {
+    for (const [k, v] of map.entries()) {
+      if (now >= v.resetAt) map.delete(k);
+    }
+    if (map.size > 1000) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) map.delete(oldestKey);
+    }
+  }
+  const ip =
+    (typeof req.headers['cf-connecting-ip'] === 'string' && req.headers['cf-connecting-ip'].trim()) ||
+    (typeof req.headers['x-forwarded-for'] === 'string' &&
+      req.headers['x-forwarded-for'].split(',')[0]?.trim()) ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const entry = map.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    map.set(ip, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxRequests) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  entry.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
 }
 
 function sanitizeRecord(obj: Record<string, any>): Record<string, any> {
@@ -3522,6 +3546,16 @@ async function startServer() {
       const action = String(body.action || '').trim();
       if (!action) {
         return res.status(400).json({ error: 'Missing required action parameter.' });
+      }
+
+      if (action === 'submitPublicReview') {
+        const rl = checkServerRateLimit('review', req, 5, 600_000);
+        if (!rl.allowed) {
+          res.set('Retry-After', String(rl.retryAfterSec));
+          return res
+            .status(429)
+            .json({ error: 'Too many review submissions. Please try again later.' });
+        }
       }
 
       const storeData = await readStoreDataFromR2();
@@ -3997,22 +4031,31 @@ async function startServer() {
     }
   });
 
-  // Check R2 configuration status
-  app.get('/api/r2-status', (_req, res) => {
+  // Check R2 configuration status (Admin-only)
+  app.get('/api/r2-status', async (req, res) => {
     res.set(R2_CORS_HEADERS);
-    const cfg = getR2Config();
-    const missingVars: string[] = [];
-    if (!cfg.accountId) missingVars.push('R2_ACCOUNT_ID');
-    if (!cfg.accessKeyId) missingVars.push('R2_ACCESS_KEY_ID');
-    if (!cfg.secretAccessKey) missingVars.push('R2_SECRET_ACCESS_KEY');
+    try {
+      const storeData = await readStoreDataFromR2();
+      const authCheck = await verifyAdminAuthorization(req.headers.authorization, storeData);
+      if (!authCheck.ok) {
+        return res.status(403).json({ error: authCheck.error || 'Unauthorized admin request.' });
+      }
+      const cfg = getR2Config();
+      const missingVars: string[] = [];
+      if (!cfg.accountId) missingVars.push('R2_ACCOUNT_ID');
+      if (!cfg.accessKeyId) missingVars.push('R2_ACCESS_KEY_ID');
+      if (!cfg.secretAccessKey) missingVars.push('R2_SECRET_ACCESS_KEY');
 
-    res.json({
-      configured: missingVars.length === 0,
-      bucketName: cfg.bucketName,
-      publicBaseUrl: cfg.publicBaseUrl,
-      accountIdPreview: cfg.accountId ? `${cfg.accountId.slice(0, 6)}...` : '',
-      missingVars,
-    });
+      return res.json({
+        configured: missingVars.length === 0,
+        bucketName: cfg.bucketName,
+        publicBaseUrl: cfg.publicBaseUrl,
+        accountIdPreview: cfg.accountId ? `${cfg.accountId.slice(0, 6)}...` : '',
+        missingVars,
+      });
+    } catch (error: any) {
+      return res.status(500).json({ error: error?.message || 'Failed to check R2 status' });
+    }
   });
 
   // Allow saving R2 credentials from Admin UI into .env and process.env if not yet set
@@ -4076,34 +4119,6 @@ async function startServer() {
     }
   });
 
-  // Proxy image download helper
-  app.get('/api/proxy-image', async (req, res) => {
-    res.set(R2_CORS_HEADERS);
-    try {
-      const targetUrl = String(req.query.url || '');
-      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        return res.status(400).json({ error: 'Valid image URL required' });
-      }
-      const upstream = await fetch(targetUrl, {
-        headers: {
-          Accept: 'image/webp,image/avif,image/*,*/*;q=0.8',
-          'User-Agent': 'CoranoMigrationBot/1.0',
-        },
-      });
-      if (!upstream.ok) {
-        return res
-          .status(upstream.status)
-          .json({ error: `Upstream image fetch failed (${upstream.status})` });
-      }
-      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-      const arrayBuf = await upstream.arrayBuffer();
-      res.set('Content-Type', contentType);
-      return res.send(Buffer.from(arrayBuf));
-    } catch (error: any) {
-      console.error('Proxy image error:', error);
-      return res.status(500).json({ error: error?.message || 'Failed to proxy image' });
-    }
-  });
 
   // Main Cloudflare R2 Image Upload Endpoint (Protected by Admin Bearer Token + MIME & 150 KB Size Cap)
   app.post('/api/r2-upload', async (req, res) => {
@@ -4312,6 +4327,14 @@ async function startServer() {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
     });
     try {
+      const rl = checkServerRateLimit('ai', req, 20, 60_000);
+      if (!rl.allowed) {
+        res.set('Retry-After', String(rl.retryAfterSec));
+        return res
+          .status(429)
+          .json({ error: 'Too many requests. Please wait a moment and try again.' });
+      }
+
       const rawMessage = stripHtmlTags(req.body?.message).slice(0, 400);
       if (!rawMessage) {
         return res.status(400).json({ error: 'Please enter a question about our menu.' });
@@ -4325,6 +4348,10 @@ async function startServer() {
 
       // Strictly read-only read of live menu data from R2
       const storeData = await readStoreDataFromR2();
+      if (storeData?.settings?.aiEnabled === false) {
+        return res.status(503).json({ error: 'Corano AI is currently disabled.' });
+      }
+
       const aiResult = await generateCoranoAiResponse(rawMessage, rawHistory, storeData);
 
       const availableItemsMap = new Map<string, any>();

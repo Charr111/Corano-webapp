@@ -166,31 +166,55 @@ function getBoundR2Bucket(env: any): any {
 }
 
 async function readDynamicAdminsFromEnv(env: any): Promise<any[]> {
+  const parseAdminsList = (parsed: any): any[] => {
+    const baseAdmins = Array.isArray(parsed?.admins) ? [...parsed.admins] : [];
+    const removed = Array.isArray(parsed?.removedAdmins)
+      ? parsed.removedAdmins.map((e: any) => String(e || '').trim().toLowerCase())
+      : [];
+    if (
+      !baseAdmins.some(
+        (a: any) => String(a?.email || '').trim().toLowerCase() === 'rony.daou83@gmail.com'
+      ) &&
+      !removed.includes('rony.daou83@gmail.com')
+    ) {
+      baseAdmins.push({ email: 'rony.daou83@gmail.com' });
+    }
+    return baseAdmins;
+  };
+
   try {
     const r2Bucket = getBoundR2Bucket(env);
     if (r2Bucket && typeof r2Bucket.get === 'function') {
       const obj = await r2Bucket.get(STORE_DATA_KEY);
       if (obj) {
         const parsed = JSON.parse(await obj.text());
-        const baseAdmins = Array.isArray(parsed?.admins) ? [...parsed.admins] : [];
-        const removed = Array.isArray(parsed?.removedAdmins)
-          ? parsed.removedAdmins.map((e: any) => String(e || '').trim().toLowerCase())
-          : [];
-        if (
-          !baseAdmins.some(
-            (a: any) => String(a?.email || '').trim().toLowerCase() === 'rony.daou83@gmail.com'
-          ) &&
-          !removed.includes('rony.daou83@gmail.com')
-        ) {
-          baseAdmins.push({ email: 'rony.daou83@gmail.com' });
-        }
-        return baseAdmins;
+        return parseAdminsList(parsed);
+      }
+    }
+
+    const accountId = String(env.R2_ACCOUNT_ID || '').trim();
+    const accessKeyId = String(env.R2_ACCESS_KEY_ID || '').trim();
+    const secretAccessKey = String(env.R2_SECRET_ACCESS_KEY || '').trim();
+    const bucketName = String(env.R2_BUCKET_NAME || 'corano-images').trim();
+
+    if (accountId && accessKeyId && secretAccessKey) {
+      const res = await signedR2Request({
+        method: 'GET',
+        accountId,
+        accessKeyId,
+        secretAccessKey,
+        bucketName,
+        objectKey: STORE_DATA_KEY,
+      });
+      if (res.ok) {
+        const parsed = JSON.parse(await res.text());
+        return parseAdminsList(parsed);
       }
     }
   } catch {
     // ignore
   }
-  return [{ email: 'rony.daou83@gmail.com' }, { email: 'ghassan1w2@gmail.com' }];
+  return [];
 }
 
 async function verifyAdminAuthorization(
@@ -220,32 +244,12 @@ async function verifyAdminAuthorization(
     if (lookupRes.ok) {
       const lookupData: any = await lookupRes.json();
       const userObj = lookupData?.users?.[0];
-      if (userObj && userObj.email && userObj.emailVerified !== false) {
+      if (userObj && userObj.email && userObj.emailVerified === true) {
         verifiedEmail = String(userObj.email).trim().toLowerCase();
       }
     }
   } catch {
-    // fallback to oauth2 tokeninfo below
-  }
-
-  // Method 2: Google OAuth2 tokeninfo verification fallback
-  if (!verifiedEmail) {
-    try {
-      const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
-      );
-      if (infoRes.ok) {
-        const infoData: any = await infoRes.json();
-        if (
-          infoData?.email &&
-          (infoData.email_verified === 'true' || infoData.email_verified === true)
-        ) {
-          verifiedEmail = String(infoData.email).trim().toLowerCase();
-        }
-      }
-    } catch {
-      // ignore
-    }
+    // verification failed
   }
 
   if (!verifiedEmail) {

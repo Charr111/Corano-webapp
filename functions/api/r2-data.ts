@@ -450,32 +450,12 @@ async function verifyAdminAuthorization(
     if (lookupRes.ok) {
       const lookupData: any = await lookupRes.json();
       const userObj = lookupData?.users?.[0];
-      if (userObj && userObj.email && userObj.emailVerified !== false) {
+      if (userObj && userObj.email && userObj.emailVerified === true) {
         verifiedEmail = String(userObj.email).trim().toLowerCase();
       }
     }
   } catch {
-    // fallback to oauth2 tokeninfo below
-  }
-
-  // Method 2: Google OAuth2 tokeninfo verification fallback
-  if (!verifiedEmail) {
-    try {
-      const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
-      );
-      if (infoRes.ok) {
-        const infoData: any = await infoRes.json();
-        if (
-          infoData?.email &&
-          (infoData.email_verified === 'true' || infoData.email_verified === true)
-        ) {
-          verifiedEmail = String(infoData.email).trim().toLowerCase();
-        }
-      }
-    } catch {
-      // ignore
-    }
+    // verification failed
   }
 
   if (!verifiedEmail) {
@@ -567,6 +547,40 @@ export const onRequestGet = async (context: any) => {
   }
 };
 
+const reviewRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkPublicReviewRateLimit(request: Request): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (reviewRateLimitMap.size > 500) {
+    for (const [k, v] of reviewRateLimitMap.entries()) {
+      if (now >= v.resetAt) reviewRateLimitMap.delete(k);
+    }
+    if (reviewRateLimitMap.size > 1000) {
+      const oldestKey = reviewRateLimitMap.keys().next().value;
+      if (oldestKey !== undefined) reviewRateLimitMap.delete(oldestKey);
+    }
+  }
+  const ip =
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown';
+  const windowMs = 600_000;
+  const maxRequests = 5;
+  const entry = reviewRateLimitMap.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    reviewRateLimitMap.set(ip, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxRequests) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  entry.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 export const onRequestPost = async (context: any) => {
   const jsonHeaders = {
     ...R2_CORS_HEADERS,
@@ -584,6 +598,22 @@ export const onRequestPost = async (context: any) => {
         status: 400,
         headers: jsonHeaders,
       });
+    }
+
+    if (action === 'submitPublicReview') {
+      const rl = checkPublicReviewRateLimit(context.request);
+      if (!rl.allowed) {
+        return new Response(
+          JSON.stringify({ error: 'Too many review submissions. Please try again later.' }),
+          {
+            status: 429,
+            headers: {
+              ...jsonHeaders,
+              'Retry-After': String(rl.retryAfterSec),
+            },
+          }
+        );
+      }
     }
 
     const storeData = await readStoreDataFromEnv(env, true);

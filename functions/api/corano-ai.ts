@@ -320,28 +320,12 @@ async function verifyAdminAuthorization(
     if (lookupRes.ok) {
       const lookupData: any = await lookupRes.json();
       const userObj = lookupData?.users?.[0];
-      if (userObj && userObj.email && userObj.emailVerified !== false) {
+      if (userObj && userObj.email && userObj.emailVerified === true) {
         verifiedEmail = String(userObj.email).trim().toLowerCase();
       }
     }
   } catch {
-    // fallback
-  }
-
-  if (!verifiedEmail) {
-    try {
-      const tokenRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
-      );
-      if (tokenRes.ok) {
-        const tokenInfo: any = await tokenRes.json();
-        if (tokenInfo.email && tokenInfo.email_verified !== 'false') {
-          verifiedEmail = String(tokenInfo.email).trim().toLowerCase();
-        }
-      }
-    } catch {
-      // ignore
-    }
+    // verification failed
   }
 
   if (!verifiedEmail) {
@@ -3309,6 +3293,7 @@ async function generateCoranoAiEdgeResponse(
             ],
             generationConfig: {
               temperature: previousAssistantTurns > 0 ? 0.55 : 0.35,
+              maxOutputTokens: 320,
               responseMimeType: 'application/json',
               thinkingConfig: { thinkingBudget: 0 },
               responseSchema: {
@@ -3384,6 +3369,7 @@ async function generateCoranoAiEdgeResponse(
     const gatewayId = String(env?.CF_AI_GATEWAY_ID || 'corano-ai-gateway').trim();
     try {
       const cfPayload = {
+        max_tokens: 320,
         messages: [
           {
             role: 'system',
@@ -3548,6 +3534,40 @@ export const onRequestDelete = async (context: any) => {
   }
 };
 
+const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkCoranoAiRateLimit(request: Request): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (aiRateLimitMap.size > 500) {
+    for (const [k, v] of aiRateLimitMap.entries()) {
+      if (now >= v.resetAt) aiRateLimitMap.delete(k);
+    }
+    if (aiRateLimitMap.size > 1000) {
+      const oldestKey = aiRateLimitMap.keys().next().value;
+      if (oldestKey !== undefined) aiRateLimitMap.delete(oldestKey);
+    }
+  }
+  const ip =
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown';
+  const windowMs = 60_000;
+  const maxRequests = 20;
+  const entry = aiRateLimitMap.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    aiRateLimitMap.set(ip, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxRequests) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  entry.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 export const onRequestPost = async (context: any) => {
   const jsonHeaders = {
     ...R2_CORS_HEADERS,
@@ -3555,6 +3575,20 @@ export const onRequestPost = async (context: any) => {
     'Cache-Control': 'no-cache, no-store, must-revalidate',
   };
   try {
+    const rl = checkCoranoAiRateLimit(context.request);
+    if (!rl.allowed) {
+      return new Response(
+        JSON.stringify({ error: 'Too many requests. Please wait a moment and try again.' }),
+        {
+          status: 429,
+          headers: {
+            ...jsonHeaders,
+            'Retry-After': String(rl.retryAfterSec),
+          },
+        }
+      );
+    }
+
     const env = context.env || {};
     const body = await context.request.json();
     const rawMessage = stripHtmlTags(body?.message).slice(0, 400);
@@ -3572,6 +3606,13 @@ export const onRequestPost = async (context: any) => {
     const rawHistory = Array.isArray(body?.history) ? body.history.slice(-10) : [];
 
     const storeData = await readStoreDataFromEnv(env);
+    if (storeData?.settings?.aiEnabled === false) {
+      return new Response(
+        JSON.stringify({ error: 'Corano AI is currently disabled.' }),
+        { status: 503, headers: jsonHeaders }
+      );
+    }
+
     const aiResult = await generateCoranoAiEdgeResponse(rawMessage, rawHistory, storeData, env);
 
     const availableItemsMap = new Map<string, any>();
