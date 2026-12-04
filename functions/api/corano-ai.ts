@@ -428,6 +428,8 @@ function expandLebaneseFrancoToken(word: string): string[] {
     } else if (v === 'toum' || v === 'thoum' || v === 'tom' || v === 'garlic' || v === 'ثوم' || v === 'توم') {
       variants.add('garlic');
       variants.add('toum');
+    } else if (v === 'djej' || v === 'djeij' || v === 'دجاج') {
+      variants.add('chicken');
     } else if (
       v === 'sandwiche' ||
       v === 'sandwish' ||
@@ -991,6 +993,13 @@ const INGREDIENT_EXCLUSION_GROUPS: Array<{
     itemMatchTerms: ['corn'],
   },
   {
+    labelEn: 'hummus',
+    labelLb: '7ommos (hummus)',
+    labelAr: 'حمص',
+    queryTriggers: /\b(hummus|hommos|homos|humus|7ommos|7omos|7ummus)\b|حمص/i,
+    itemMatchTerms: ['hummus', 'hommos', 'homos', 'humus'],
+  },
+  {
     labelEn: 'meat or chicken (Lent / Meatless)',
     labelLb: 'la7me aw djej (akel ate3)',
     labelAr: 'لحم أو دجاج (أكل قاطع / صيامي)',
@@ -1003,13 +1012,47 @@ const INGREDIENT_EXCLUSION_GROUPS: Array<{
 const LENT_OR_MEATLESS_DIRECT_REGEX =
   /\b(lent|lenten|fasting|ate3|2ate3|aate3|kate3|qate3|ati3|2ati3|aati3|kati3|qati3|atea|katea|qatea|atia|katia|qatia|at3|2at3|kat3|qat3|siyam|syam|siyame|syame|9iyam|9yam|soyam|souyam|sayem|9ayem|nebate|nabati|nabate|vegetarian|vegan|meatless|meat-free|veggie)\b|أكل\s*قاطع|اكل\s*قاطع|أكل\s*صيامي|اكل\s*صيامي|قاطع|صيامي|صيام|نباتي/i;
 
+function extractNegatedClauses(message: string): string {
+  const raw = String(message || '').toLowerCase();
+  const norm = normalizeLebaneseFrancoText(raw);
+  const sources = norm !== raw ? [raw, norm] : [raw];
+  const segments: string[] = [];
+
+  // 1. Text AFTER a negation trigger up to punctuation or a positive pivot word
+  const postTriggerRegex =
+    /(?:\b(?:without|no|not|avoid|allerg\w*|intoleran\w*|7asesiye|hassasiyeh|bala|bla|bela|bdoun|bidoun|bedoun|badoon|ma\s+bheb|ma\s+b7eb|mish|mesh|fik\s+tshil|shil)\b|(?:^|[\s،,.;?!؟])(?:بدون|بلا|من\s+دون|حساسية|ما\s+بحب|فيك\s+تشيل|شيل))([\s\S]*?)(?=[،,.;?!؟\n]|(?:\b(?:with|ma3|ma33|maa|but|bas|baddi|bade|badde|want|need|recommend)\b)|(?:\s+(?:مع|بس|بدي)(?:\s|$))|$)/gi;
+
+  // 2. Single word immediately BEFORE a suffix negation ("nut allergy", "garlic-free", "dairy free", "lactose intolerant")
+  const preTriggerRegex =
+    /([\w\u0600-\u06FF]+)[\s-]+(?:free|allerg(?:y|ies)|intoleran(?:ce|t))\b/gi;
+
+  for (const text of sources) {
+    let m: RegExpExecArray | null;
+    postTriggerRegex.lastIndex = 0;
+    while ((m = postTriggerRegex.exec(text)) !== null) {
+      if (m[1] && m[1].trim()) {
+        segments.push(m[1].trim());
+      }
+    }
+    preTriggerRegex.lastIndex = 0;
+    while ((m = preTriggerRegex.exec(text)) !== null) {
+      if (m[1] && m[1].trim()) {
+        segments.push(m[1].trim());
+      }
+    }
+  }
+
+  return segments.join(' ');
+}
+
 function isLentOrMeatlessQuery(message: string): boolean {
   const combined = `${message} ${normalizeLebaneseFrancoText(message)}`;
   if (LENT_OR_MEATLESS_DIRECT_REGEX.test(combined)) return true;
+  const negatedText = extractNegatedClauses(message);
   if (
-    NEGATION_TRIGGER_REGEX.test(combined) &&
+    negatedText &&
     /\b(meat|la7me|lahme|la7em|lahem|beef|chicken|djej|djeij|lamb|8anam|ghanam)\b|لحمة|لحم|دجاج|فروج/i.test(
-      combined
+      negatedText
     )
   ) {
     return true;
@@ -1109,9 +1152,9 @@ function extractExclusionsFromMessage(message: string): {
   labelsLb: string[];
   labelsAr: string[];
 } {
-  const combined = `${message} ${normalizeLebaneseFrancoText(message)}`;
+  const negatedText = extractNegatedClauses(message);
   const isLentQuery = isLentOrMeatlessQuery(message);
-  if (!NEGATION_TRIGGER_REGEX.test(combined) && !isLentQuery) {
+  if (!negatedText && !isLentQuery) {
     return { excludedTerms: [], labelsEn: [], labelsLb: [], labelsAr: [] };
   }
   const excludedTerms: string[] = [];
@@ -1126,12 +1169,12 @@ function extractExclusionsFromMessage(message: string): {
     labelsAr.push('لحم أو دجاج (أكل قاطع / صيامي)');
   }
 
-  if (NEGATION_TRIGGER_REGEX.test(combined)) {
+  if (negatedText) {
     for (const group of INGREDIENT_EXCLUSION_GROUPS) {
       if (group.itemMatchTerms.includes('__LENT_OR_MEATLESS__') && isLentQuery) {
         continue;
       }
-      if (group.queryTriggers.test(combined)) {
+      if (group.queryTriggers.test(negatedText)) {
         excludedTerms.push(...group.itemMatchTerms);
         labelsEn.push(group.labelEn);
         labelsLb.push(group.labelLb);
@@ -1484,40 +1527,22 @@ function extractPositiveQueryWords(
         ]
       : []),
     ...excludedTerms,
-    ...(excludedTerms.length > 0
-      ? [
-          'toum',
-          'thoum',
-          'basal',
-          'bassal',
-          '5as',
-          'khas',
-          'khass',
-          'jebne',
-          'jebneh',
-          'jibne',
-          'kabis',
-          'feter',
-          'banadoura',
-          'garlic',
-          'onion',
-          'onions',
-          'lettuce',
-          'la7me',
-          'lahme',
-          'la7em',
-          'lahem',
-          'djej',
-          'djeij',
-          'meat',
-          'chicken',
-          'beef',
-          'لحمة',
-          'لحم',
-          'دجاج',
-          'فروج',
-        ]
-      : []),
+    ...(() => {
+      const negClause = extractNegatedClauses(message);
+      if (!negClause) return [];
+      const negTokens = negClause
+        .replace(/[^\w\s\u0600-\u06FF]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 2);
+      const out: string[] = [];
+      for (const nt of negTokens) {
+        out.push(nt);
+        for (const v of expandLebaneseFrancoToken(nt)) {
+          out.push(v);
+        }
+      }
+      return out;
+    })(),
   ]);
 
   const rawTokens = message
@@ -2741,91 +2766,173 @@ function getActivePromoDetailsForAi(storeData: any): {
   summaryAr: string;
 } {
   const settings = storeData?.settings || {};
-  const enabled = settings.promoBannerEnabled !== false && Boolean(settings.promoBannerUrl);
-  const discType = settings.promoDiscountType;
-  const discVal = Number(settings.promoDiscountValue || 0);
-  if (!enabled || (discType !== 'percentage' && discType !== 'fixed') || discVal <= 0) {
-    return {
-      active: false,
-      badgeText: '',
-      targetName: '',
-      promoItems: [],
-      summaryEn: '',
-      summaryLb: '',
-      summaryAr: '',
-    };
-  }
-
   const currency: 'USD' | 'LBP' = settings.currency === 'LBP' ? 'LBP' : 'USD';
   const rate = Number(settings.exchangeRate || 89000);
-  const badgeText =
-    discType === 'percentage'
-      ? `${Math.round(discVal)}% OFF`
-      : `-${formatItemPriceForAi(discVal, currency, rate)}`;
-
-  const linkType = settings.promoBannerLinkType || 'none';
-  const targetVal = String(settings.promoBannerLinkValue || '').trim().toLowerCase();
   const availableItems = (storeData?.items || []).filter((i: any) => i.available !== false);
 
-  let promoItems: any[] = [];
-  let targetName = 'selected menu items';
+  const slugifySegment = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
 
-  if (linkType === 'item' && targetVal) {
-    promoItems = availableItems.filter(
-      (i: any) =>
-        String(i.id || '').toLowerCase() === targetVal ||
-        String(i.title || '').toLowerCase() === targetVal
-    );
-    if (promoItems[0]) targetName = promoItems[0].title;
-  } else if (linkType === 'category' && targetVal) {
-    promoItems = availableItems.filter((i: any) => {
-      const itemCat = String(i.category || '').toLowerCase();
-      if (itemCat === targetVal) return true;
-      const catObj = (storeData?.categories || []).find(
-        (c: any) => String(c.id || '').toLowerCase() === targetVal
+  // 1. Check Active Promo Banner Discount first
+  const bannerEnabled =
+    settings.promoBannerEnabled === true &&
+    Boolean(settings.promoBannerUrl || settings.activePromoBannerId) &&
+    settings.promoBannerDiscountEnabled === true;
+  const rawDiscType = settings.promoBannerDiscountType || settings.promoDiscountType;
+  const isPercent = rawDiscType === 'percent' || rawDiscType === 'percentage';
+  const isFixed = rawDiscType === 'fixed';
+  const discVal = Number(settings.promoBannerDiscountValue ?? settings.promoDiscountValue ?? 0);
+
+  if (bannerEnabled && (isPercent || isFixed) && Number.isFinite(discVal) && discVal > 0) {
+    const cleanTarget = String(settings.promoBannerTargetUrl || '/menu').split(/[?#]/)[0].trim();
+    const parts = cleanTarget.replace(/^\/+/, '').split('/').filter(Boolean);
+
+    let promoItems: any[] = [];
+    let targetName = 'selected menu items';
+
+    if (parts.length <= 1 && (!parts[0] || parts[0].toLowerCase() === 'menu')) {
+      promoItems = availableItems
+        .filter((i: any) => !/drink|sauce|beverage/i.test(String(i.category || '')))
+        .sort((a: any, b: any) => {
+          const popA = a.popular ? 1 : 0;
+          const popB = b.popular ? 1 : 0;
+          if (popB !== popA) return popB - popA;
+          return (Number(a.order) || 999) - (Number(b.order) || 999);
+        });
+      targetName = 'the entire menu';
+    } else if (parts[0]?.toLowerCase() === 'menu' && parts.length === 2) {
+      const targetCatSlug = slugifySegment(parts[1]);
+      const matchedCatObj = (storeData?.categories || []).find(
+        (c: any) =>
+          slugifySegment(c.name) === targetCatSlug || slugifySegment(c.id) === targetCatSlug
       );
-      return catObj ? itemCat === String(catObj.name || '').toLowerCase() : false;
-    });
-    targetName = targetVal.charAt(0).toUpperCase() + targetVal.slice(1);
+      promoItems = availableItems.filter((i: any) => {
+        const itemCatRaw = String(i.category || '').toLowerCase().trim();
+        const itemCatSlug = slugifySegment(itemCatRaw);
+        return (
+          itemCatSlug === targetCatSlug ||
+          Boolean(
+            matchedCatObj &&
+              (itemCatRaw === String(matchedCatObj.name || '').toLowerCase().trim() ||
+                itemCatRaw === String(matchedCatObj.id || '').toLowerCase().trim())
+          )
+        );
+      });
+      targetName = matchedCatObj?.name || parts[1];
+    } else if (parts[0]?.toLowerCase() === 'menu' && parts.length >= 3) {
+      const targetCatSlug = slugifySegment(parts[1]);
+      const targetItemSlug = slugifySegment(parts[2]);
+      const matchedCatObj = (storeData?.categories || []).find(
+        (c: any) =>
+          slugifySegment(c.name) === targetCatSlug || slugifySegment(c.id) === targetCatSlug
+      );
+      promoItems = availableItems.filter((i: any) => {
+        const itemTitleSlug = slugifySegment(i.title || '');
+        const itemIdSlug = slugifySegment(i.id || '');
+        const itemCatRaw = String(i.category || '').toLowerCase().trim();
+        const itemCatSlug = slugifySegment(itemCatRaw);
+        const categoryMatches =
+          !targetCatSlug ||
+          targetCatSlug === 'all' ||
+          itemCatSlug === targetCatSlug ||
+          Boolean(
+            matchedCatObj &&
+              (itemCatRaw === String(matchedCatObj.name || '').toLowerCase().trim() ||
+                itemCatRaw === String(matchedCatObj.id || '').toLowerCase().trim())
+          );
+        return (
+          categoryMatches &&
+          Boolean(
+            targetItemSlug &&
+              (itemTitleSlug === targetItemSlug || itemIdSlug === targetItemSlug)
+          )
+        );
+      });
+      if (promoItems[0]) targetName = promoItems[0].title;
+    }
+
+    if (promoItems.length > 0) {
+      const badgeText = isPercent
+        ? `${Math.round(discVal)}% OFF`
+        : `-${formatItemPriceForAi(discVal, currency, rate)}`;
+
+      const computeDiscountedUsd = (rawUsd: number): number => {
+        if (isPercent) {
+          return Math.max(0, Number((rawUsd * (1 - discVal / 100)).toFixed(2)));
+        }
+        return Math.max(0, Number((rawUsd - discVal).toFixed(2)));
+      };
+
+      const sampleList = promoItems
+        .slice(0, 3)
+        .map((i: any) => {
+          const origPrice = formatItemPriceForAi(i.price, currency, rate);
+          const newUsd = computeDiscountedUsd(Number(i.price || 0));
+          const newPrice = formatItemPriceForAi(newUsd, currency, rate);
+          return `${i.title} (now ${newPrice} instead of ${origPrice})`;
+        })
+        .join(', ');
+
+      return {
+        active: true,
+        badgeText,
+        targetName,
+        promoItems: promoItems.slice(0, 4),
+        summaryEn: `Today's active promo is ${badgeText} on ${targetName}: ${sampleList}!`,
+        summaryLb: `3anna 3ared khas el youm (${badgeText}) 3ala ${targetName}: ${sampleList}!`,
+        summaryAr: `لدينا عرض خاص اليوم (${badgeText}) على ${targetName}: ${sampleList}!`,
+      };
+    }
   }
 
-  if (promoItems.length === 0) {
+  // 2. Fallback: Check Item-Level Product Discounts
+  const itemDiscounted = availableItems.filter(
+    (i: any) => i.discountEnabled === true && Number(i.discountValue) > 0
+  );
+  if (itemDiscounted.length > 0) {
+    const sampleList = itemDiscounted
+      .slice(0, 3)
+      .map((i: any) => {
+        const dType = i.discountType === 'fixed' ? 'fixed' : 'percent';
+        const dVal = Number(i.discountValue);
+        const origUsd = Number(i.price || 0);
+        const newUsd =
+          dType === 'percent'
+            ? Math.max(0, Number((origUsd * (1 - dVal / 100)).toFixed(2)))
+            : Math.max(0, Number((origUsd - dVal).toFixed(2)));
+        const itemBadge =
+          dType === 'percent'
+            ? `${Math.round(dVal)}% OFF`
+            : `-${formatItemPriceForAi(dVal, currency, rate)}`;
+        const origPrice = formatItemPriceForAi(i.price, currency, rate);
+        const newPrice = formatItemPriceForAi(newUsd, currency, rate);
+        return `${i.title} (${itemBadge} — now ${newPrice} instead of ${origPrice})`;
+      })
+      .join(', ');
+
     return {
-      active: false,
-      badgeText: '',
-      targetName: '',
-      promoItems: [],
-      summaryEn: '',
-      summaryLb: '',
-      summaryAr: '',
+      active: true,
+      badgeText: 'Special Discounts',
+      targetName: 'selected menu items',
+      promoItems: itemDiscounted.slice(0, 4),
+      summaryEn: `Today's active promo is Special Discounts on selected menu items: ${sampleList}!`,
+      summaryLb: `3anna 3ared khas el youm (Special Discounts) 3ala selected menu items: ${sampleList}!`,
+      summaryAr: `لدينا عرض خاص اليوم (Special Discounts) على أصناف مختارة: ${sampleList}!`,
     };
   }
 
-  const computeDiscountedUsd = (rawUsd: number): number => {
-    if (discType === 'percentage') {
-      return Math.max(0, Number((rawUsd * (1 - discVal / 100)).toFixed(2)));
-    }
-    return Math.max(0, Number((rawUsd - discVal).toFixed(2)));
-  };
-
-  const sampleList = promoItems
-    .slice(0, 3)
-    .map((i: any) => {
-      const origPrice = formatItemPriceForAi(i.price, currency, rate);
-      const newUsd = computeDiscountedUsd(Number(i.price || 0));
-      const newPrice = formatItemPriceForAi(newUsd, currency, rate);
-      return `${i.title} (now ${newPrice} instead of ${origPrice})`;
-    })
-    .join(', ');
-
   return {
-    active: true,
-    badgeText,
-    targetName,
-    promoItems: promoItems.slice(0, 4),
-    summaryEn: `Today's active promo is ${badgeText} on ${targetName}: ${sampleList}!`,
-    summaryLb: `3anna 3ared khas el youm (${badgeText}) 3ala ${targetName}: ${sampleList}!`,
-    summaryAr: `لدينا عرض خاص اليوم (${badgeText}) على ${targetName}: ${sampleList}!`,
+    active: false,
+    badgeText: '',
+    targetName: '',
+    promoItems: [],
+    summaryEn: '',
+    summaryLb: '',
+    summaryAr: '',
   };
 }
 
@@ -3034,12 +3141,22 @@ function runDeterministicMenuMatcher(
       reply = enMashewe[variantIdx];
     }
   } else if (isSignatureBestQuery) {
-    if (lang === 'Arabic') {
-      reply = `أهلاً وسهلاً! أشهر 4 أصناف لدينا هي Famous Crispy BBQ Sub، Chicken Corano Sub، الفروج المشوي، والطاووق: ${pickNames}!`;
-    } else if (lang === 'Lebanese') {
-      reply = `Ahla w sahla! Ashhar 4 asnaf 3anna henni Famous Crispy BBQ Sub, Chicken Corano Sub, Farrouj 3al fahem, w Tawouk: ${pickNames}!`;
+    if (topPicks.length >= 4) {
+      if (lang === 'Arabic') {
+        reply = `أهلاً وسهلاً! أشهر 4 أصناف لدينا هي Famous Crispy BBQ Sub، Chicken Corano Sub، الفروج المشوي، والطاووق: ${pickNames}!`;
+      } else if (lang === 'Lebanese') {
+        reply = `Ahla w sahla! Ashhar 4 asnaf 3anna henni Famous Crispy BBQ Sub, Chicken Corano Sub, Farrouj 3al fahem, w Tawouk: ${pickNames}!`;
+      } else {
+        reply = `Welcome to Corano! Our 4 signature best-sellers are Famous Crispy BBQ Sub, Chicken Corano Sub, Charcoal Farrouj, and Tawouk: ${pickNames}!`;
+      }
     } else {
-      reply = `Welcome to Corano! Our 4 signature best-sellers are Famous Crispy BBQ Sub, Chicken Corano Sub, Charcoal Farrouj, and Tawouk: ${pickNames}!`;
+      if (lang === 'Arabic') {
+        reply = `أهلاً وسهلاً! أشهر أصنافنا المتوفرة حالياً هي: ${pickNames}!`;
+      } else if (lang === 'Lebanese') {
+        reply = `Ahla w sahla! Ashhar asnafna el mawjoude halla2 henni: ${pickNames}!`;
+      } else {
+        reply = `Welcome to Corano! Our top signature best-sellers available right now are: ${pickNames}!`;
+      }
     }
   } else if (lang === 'Arabic') {
     const arGeneral = [
@@ -3275,7 +3392,7 @@ async function generateCoranoAiEdgeResponse(
             ],
             generationConfig: {
               temperature: previousAssistantTurns > 0 ? 0.55 : 0.35,
-              maxOutputTokens: 320,
+              maxOutputTokens: 450,
               responseMimeType: 'application/json',
               thinkingConfig: { thinkingBudget: 0 },
               responseSchema: {
@@ -3351,7 +3468,7 @@ async function generateCoranoAiEdgeResponse(
     const gatewayId = String(env?.CF_AI_GATEWAY_ID || 'corano-ai-gateway').trim();
     try {
       const cfPayload = {
-        max_tokens: 320,
+        max_tokens: 450,
         messages: [
           {
             role: 'system',
