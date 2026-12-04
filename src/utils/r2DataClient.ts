@@ -2,7 +2,6 @@ import { AiConversationSession, MenuItem, StoreDataPayload } from '../types';
 import initialSeedData from '../data/initialStoreData.json';
 
 export const R2_STORE_CACHE_KEY = 'corano_r2_store_cache_v1';
-const R2_PUBLIC_DATA_URL = 'https://images.restocorano.com/data/store-data.json';
 
 function normalizePayload(raw: any): StoreDataPayload {
   const seed = initialSeedData as unknown as StoreDataPayload;
@@ -190,26 +189,6 @@ export async function fetchLiveStoreData(
       });
       if (res.ok) {
         const data = normalizePayload(await res.json());
-        saveCachedStoreData(data);
-        const result = includeAdminAuth ? data : sanitizeForPublicCache(data);
-        if (!includeAdminAuth) {
-          lastPublicPayload = result;
-          lastPublicFetchAt = Date.now();
-        }
-        return result;
-      }
-    } catch {
-      // fallback to public R2 domain below
-    }
-
-    // 2. Fallback: Direct public R2 CDN fetch with cache-buster (sanitized for public use)
-    try {
-      const pubRes = await fetch(`${R2_PUBLIC_DATA_URL}?t=${Date.now()}`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-      if (pubRes.ok) {
-        const data = normalizePayload(await pubRes.json());
         saveCachedStoreData(data);
         const result = includeAdminAuth ? data : sanitizeForPublicCache(data);
         if (!includeAdminAuth) {

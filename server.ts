@@ -225,6 +225,7 @@ function sanitizePublicStoreData(storeData: any): any {
       (r: any) => !r.status || r.status === 'approved'
     ),
     admins: [],
+    removedAdmins: [],
   };
 }
 
@@ -253,18 +254,6 @@ async function readStoreDataFromR2(): Promise<any> {
     }
   }
 
-  try {
-    const pubRes = await fetch(`${cfg.publicBaseUrl}/${STORE_DATA_KEY}?t=${Date.now()}`, {
-      headers: { 'Cache-Control': 'no-cache' },
-    });
-    if (pubRes.ok) {
-      const data = await pubRes.json();
-      return normalizeStoreData(data);
-    }
-  } catch {
-    // ignore and use local seed
-  }
-
   return readLocalInitialSeed();
 }
 
@@ -275,7 +264,7 @@ async function writeStoreDataToR2(storeData: any): Promise<any> {
 
   try {
     const seedPath = path.join(__dirname, 'src/data/initialStoreData.json');
-    fs.writeFileSync(seedPath, JSON.stringify(normalized, null, 2), 'utf-8');
+    fs.writeFileSync(seedPath, JSON.stringify(sanitizePublicStoreData(normalized), null, 2), 'utf-8');
   } catch {
     // Non-fatal in read-only filesystems
   }

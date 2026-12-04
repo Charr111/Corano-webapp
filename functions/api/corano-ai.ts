@@ -195,24 +195,6 @@ async function readStoreDataFromEnv(env: any): Promise<any> {
     }
   }
 
-  const publicBaseUrl = String(env?.R2_PUBLIC_BASE_URL || 'https://images.restocorano.com').replace(
-    /\/+$/,
-    ''
-  );
-  try {
-    const pubRes = await fetch(`${publicBaseUrl}/${STORE_DATA_KEY}?t=${Date.now()}`, {
-      headers: { 'Cache-Control': 'no-cache' },
-    });
-    if (pubRes.ok) {
-      const parsed = await pubRes.json();
-      cachedAiStoreData = parsed;
-      cachedAiStoreDataAt = Date.now();
-      return parsed;
-    }
-  } catch {
-    // ignore
-  }
-
   return initialSeedData;
 }
 
