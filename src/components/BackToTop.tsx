@@ -5,23 +5,41 @@ const BackToTop = () => {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    const isIosIab =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('ios-iab');
+    const scrollEl = isIosIab ? document.getElementById('corano-main-scroll') : null;
+
     const toggleVisibility = () => {
       // Appear after scrolling down a reasonable amount (~4 items worth of height)
-      if (window.scrollY > 600) {
+      const currentScroll = scrollEl ? scrollEl.scrollTop : window.scrollY;
+      if (currentScroll > 600) {
         setIsVisible(true);
       } else {
         setIsVisible(false);
       }
     };
 
-    window.addEventListener('scroll', toggleVisibility, { passive: true });
+    const target: EventTarget = scrollEl || window;
+    target.addEventListener('scroll', toggleVisibility, { passive: true });
     // Initial check in case the page loads already scrolled
     toggleVisibility();
 
-    return () => window.removeEventListener('scroll', toggleVisibility);
+    return () => target.removeEventListener('scroll', toggleVisibility);
   }, []);
 
   const scrollToTop = () => {
+    const isIosIab =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('ios-iab');
+    const scrollEl = isIosIab ? document.getElementById('corano-main-scroll') : null;
+    if (scrollEl) {
+      scrollEl.scrollTo({
+        top: 0,
+        behavior: 'smooth',
+      });
+      return;
+    }
     window.scrollTo({
       top: 0,
       behavior: 'smooth',

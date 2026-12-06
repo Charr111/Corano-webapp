@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import Home from './pages/Home';
 import Menu from './pages/Menu';
@@ -17,7 +17,7 @@ const Header = () => {
   if (location.pathname === '/home' || location.pathname === '/' || location.pathname.startsWith('/admin')) return null;
   
   return (
-    <div className="fixed top-0 left-0 right-0 w-full z-50 h-28 flex items-center justify-center pointer-events-none bg-background/95 backdrop-blur-md border-b border-outline-variant/20">
+    <div className="corano-header fixed top-0 left-0 right-0 w-full z-50 h-28 flex items-center justify-center pointer-events-none bg-background/95 backdrop-blur-md border-b border-outline-variant/20">
       <Link to="/home" className="flex items-center justify-center pointer-events-auto drop-shadow-2xl">
         <img src="https://images.restocorano.com/items/corano-logo-header.png" alt="Corano Logo" className="h-20 w-auto object-contain" fetchPriority="high" loading="eager" />
       </Link>
@@ -35,7 +35,7 @@ const BottomNav = () => {
   const isReviews = location.pathname.startsWith('/reviews');
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 w-full bg-surface/95 backdrop-blur-md border-t border-outline-variant/20 z-50 pb-[env(safe-area-inset-bottom)]">
+    <nav className="corano-bottom-nav fixed bottom-0 left-0 right-0 w-full bg-surface/95 backdrop-blur-md border-t border-outline-variant/20 z-50 pb-[env(safe-area-inset-bottom)]">
       <div className="flex justify-around items-center h-16">
         <Link to="/home" className={`flex flex-col items-center justify-center w-full h-full ${isHome ? 'text-primary' : 'text-on-surface-variant'}`}>
           <svg className="w-6 h-6 fill-current shrink-0" viewBox="0 -960 960 960" aria-hidden="true">
@@ -68,12 +68,28 @@ const BottomNav = () => {
 
 const MainLayout = () => {
   const location = useLocation();
+  const mainRef = useRef<HTMLElement | null>(null);
   const isFullBleed = location.pathname === '/' || location.pathname === '/home' || location.pathname.startsWith('/admin');
+  const topSection = location.pathname.split('/').filter(Boolean)[0] || 'home';
+
+  useEffect(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('ios-iab') &&
+      mainRef.current
+    ) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [topSection]);
 
   return (
     <>
       <PageMeta /><Header />
-      <main className={`flex-grow relative ${isFullBleed ? 'pt-0' : 'pt-28 pb-16'}`}>
+      <main
+        id="corano-main-scroll"
+        ref={mainRef}
+        className={`corano-main-scroll flex-grow relative ${isFullBleed ? 'pt-0' : 'pt-28 pb-16'}`}
+      >
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/home" element={<Home />} />
@@ -103,7 +119,7 @@ const MainLayout = () => {
 function App() {
   return (
     <BrowserRouter>
-      <div className="min-h-[100dvh] bg-background text-on-background flex flex-col">
+      <div className="corano-app-shell min-h-[100dvh] bg-background text-on-background flex flex-col">
         <MainLayout />
       </div>
     </BrowserRouter>

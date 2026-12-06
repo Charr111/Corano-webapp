@@ -10,9 +10,9 @@ const Home = () => {
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
   return (
-    <div className="min-h-[100svh] w-full overflow-y-auto hide-scrollbar flex flex-col">
+    <div className="corano-home-root min-h-[100svh] w-full overflow-y-auto hide-scrollbar flex flex-col">
       {/* Hero Section */}
-      <section className="relative flex-grow flex flex-col items-center justify-between pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 md:pt-16 lg:pt-2 shadow-2xl">
+      <section className="corano-home-hero relative flex-grow flex flex-col items-center justify-between pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 md:pt-16 lg:pt-2 shadow-2xl">
         <div className="absolute inset-0 z-0">
           <img
             src="https://images.restocorano.com/items/site-hero-chicken.jpg"

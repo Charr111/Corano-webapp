@@ -324,7 +324,7 @@ const CoranoAiWidget: React.FC = () => {
     <>
       {/* Floating Corano AI Bubble (Optimized for mobile & desktop, 5% smaller on Android only, with speech bubble above circle) */}
       <div
-        className={`fixed ${
+        className={`corano-ai-fab fixed ${
           isIosMobile
             ? 'bottom-[calc(5.35rem+env(safe-area-inset-bottom))] right-3'
             : 'bottom-[calc(4.35rem+env(safe-area-inset-bottom))] right-2.5'

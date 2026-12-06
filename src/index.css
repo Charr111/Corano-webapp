@@ -77,3 +77,72 @@ body {
 }@theme {
   --font-anton: "Anton", sans-serif;
 }
+
+/* Strictly scoped to iOS In-App Browsers (Instagram/Facebook/TikTok/Line WKWebView) */
+html.ios-iab,
+html.ios-iab body,
+html.ios-iab #root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.ios-iab .corano-app-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+html.ios-iab .corano-header {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  flex-shrink: 0;
+  background-color: var(--color-background) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.ios-iab .corano-main-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+html.ios-iab .corano-bottom-nav {
+  position: relative !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  flex-shrink: 0;
+  background-color: var(--color-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.ios-iab .corano-ai-fab {
+  position: absolute !important;
+}
+
+html.ios-iab .corano-home-root {
+  min-height: 100% !important;
+  overflow-y: visible !important;
+}
+
+html.ios-iab .corano-home-hero {
+  padding-bottom: 1rem !important;
+}
+
