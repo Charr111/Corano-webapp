@@ -498,14 +498,22 @@ export const onRequestGet = async (context: any) => {
     if (authHeader) {
       const authCheck = await verifyAdminAuthorization(authHeader, storeData);
       if (authCheck.ok) {
-        return new Response(JSON.stringify({ ...storeData, clientIpHash }), {
-          status: 200,
-          headers: {
-            ...R2_CORS_HEADERS,
-            'Content-Type': 'application/json',
-            'Cache-Control': 'no-cache, no-store, must-revalidate',
-          },
-        });
+        return new Response(
+          JSON.stringify({
+            ...storeData,
+            rootAdmins: ROOT_ADMIN_EMAILS,
+            isAuthorizedAdmin: true,
+            clientIpHash,
+          }),
+          {
+            status: 200,
+            headers: {
+              ...R2_CORS_HEADERS,
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+            },
+          }
+        );
       }
     }
     return new Response(

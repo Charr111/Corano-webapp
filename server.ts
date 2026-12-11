@@ -3630,7 +3630,12 @@ async function startServer() {
       if (authHeader) {
         const authCheck = await verifyAdminAuthorization(authHeader, storeData);
         if (authCheck.ok) {
-          return res.status(200).json({ ...storeData, clientIpHash });
+          return res.status(200).json({
+            ...storeData,
+            rootAdmins: ROOT_ADMIN_EMAILS,
+            isAuthorizedAdmin: true,
+            clientIpHash,
+          });
         }
       }
       return res.status(200).json({ ...sanitizePublicStoreData(storeData), clientIpHash });

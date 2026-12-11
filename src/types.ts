@@ -81,6 +81,8 @@ export type StoreDataPayload = {
   items: MenuItem[];
   reviews: Review[];
   admins: AdminUser[];
+  rootAdmins?: string[];
+  isAuthorizedAdmin?: boolean;
   clientIpHash?: string;
 };
 

@@ -40,8 +40,6 @@ import {
 } from '../utils/r2DataClient';
 import AdminSvgIcon from '../components/AdminSvgIcon';
 
-export const ROOT_ADMIN_EMAILS = ['apolokor@gmail.com'];
-
 type AdminSection = 'dashboard' | 'products' | 'categories' | 'reviews' | 'ai' | 'settings';
 
 interface DeleteConfirmationState {
@@ -88,12 +86,14 @@ function getCategoryIconName(catName: string): string {
 const Admin = () => {
   const [user, setUser] = useState<User | null>(null);
   const [isAuthorizedAdmin, setIsAuthorizedAdmin] = useState(false);
+  const [verifyingAdmin, setVerifyingAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Data States
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [rootAdmins, setRootAdmins] = useState<string[]>([]);
   const [dynamicAdmins, setDynamicAdmins] = useState<AdminUser[]>([]);
   const [aiConversations, setAiConversations] = useState<AiConversationSession[]>([]);
   const [loadingAiLogs, setLoadingAiLogs] = useState(false);
@@ -223,6 +223,9 @@ const Admin = () => {
     setItems(store.items || []);
     setReviews(store.reviews || []);
     setDynamicAdmins(store.admins || []);
+    if (Array.isArray(store.rootAdmins)) {
+      setRootAdmins(store.rootAdmins);
+    }
     if (store.settings?.currency === 'LBP' || store.settings?.currency === 'USD') {
       setStoreCurrency(store.settings.currency);
     }
@@ -404,30 +407,32 @@ const Admin = () => {
       setUser(u);
       if (!u || !u.email) {
         setIsAuthorizedAdmin(false);
+        setRootAdmins([]);
+        setDynamicAdmins([]);
+        setVerifyingAdmin(false);
         setLoading(false);
         return;
       }
 
+      setVerifyingAdmin(true);
       const normalizedEmail = u.email.toLowerCase();
-      let authorized = ROOT_ADMIN_EMAILS.includes(normalizedEmail);
+      let authorized = false;
 
       try {
         const liveStore = await fetchLiveStoreData(true);
         applyStoreState(liveStore);
-        if (!authorized) {
-          authorized = (liveStore.admins || []).some(
+        authorized =
+          liveStore.isAuthorizedAdmin === true ||
+          (liveStore.rootAdmins || []).includes(normalizedEmail) ||
+          (liveStore.admins || []).some(
             (a) => String(a.email || '').trim().toLowerCase() === normalizedEmail
           );
-        }
       } catch {
-        if (!authorized) {
-          authorized = (cached.admins || []).some(
-            (a) => String(a.email || '').trim().toLowerCase() === normalizedEmail
-          );
-        }
+        authorized = false;
       }
 
       setIsAuthorizedAdmin(authorized);
+      setVerifyingAdmin(false);
       setLoading(false);
       if (authorized) {
         loadAiConversations();
@@ -1873,9 +1878,15 @@ const Admin = () => {
             Sign in with your authorized Admin Google account to manage products, categories, reviews, and store settings.
           </p>
           {user && !isAuthorizedAdmin && (
-            <p className="mb-4 text-xs text-error">
-              Signed in as {user.email}, which does not have admin access.
-            </p>
+            verifyingAdmin ? (
+              <p className="mb-4 text-xs text-on-surface-variant">
+                Verifying admin access for {user.email}...
+              </p>
+            ) : (
+              <p className="mb-4 text-xs text-error">
+                Signed in as {user.email}, which does not have admin access.
+              </p>
+            )
           )}
           <div className="flex flex-col gap-3">
             <button
@@ -4292,7 +4303,7 @@ const Admin = () => {
                 )}
 
                 <div className="mt-5 pt-5 border-t border-outline-variant/30 flex flex-wrap items-center gap-2.5 text-xs min-w-0">
-                  {ROOT_ADMIN_EMAILS.map((rootEmail) => (
+                  {rootAdmins.map((rootEmail) => (
                     <div
                       key={rootEmail}
                       className="bg-surface-container px-3.5 py-2 rounded-xl border border-primary/50 flex items-center gap-2 min-w-0 max-w-full"
@@ -4306,7 +4317,7 @@ const Admin = () => {
                   ))}
 
                   {dynamicAdmins
-                    .filter((a) => !ROOT_ADMIN_EMAILS.includes(a.email.toLowerCase()))
+                    .filter((a) => !rootAdmins.includes(a.email.toLowerCase()))
                     .map((adminDoc) => (
                       <div
                         key={adminDoc.id}

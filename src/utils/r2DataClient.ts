@@ -102,6 +102,10 @@ function normalizePayload(raw: any): StoreDataPayload {
     }),
     reviews: Array.isArray(raw.reviews) ? raw.reviews : seed.reviews || [],
     admins: Array.isArray(raw.admins) ? raw.admins : [],
+    rootAdmins: Array.isArray(raw.rootAdmins)
+      ? raw.rootAdmins.map((e: any) => String(e || '').trim().toLowerCase()).filter(Boolean)
+      : undefined,
+    isAuthorizedAdmin: raw.isAuthorizedAdmin === true ? true : undefined,
     clientIpHash: typeof raw.clientIpHash === 'string' ? raw.clientIpHash : undefined,
   };
 }
@@ -111,6 +115,8 @@ function sanitizeForPublicCache(data: StoreDataPayload): StoreDataPayload {
     ...data,
     reviews: (data.reviews || []).filter((r) => !r.status || r.status === 'approved'),
     admins: [],
+    rootAdmins: undefined,
+    isAuthorizedAdmin: undefined,
   };
 }
 
